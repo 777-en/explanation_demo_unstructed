@@ -1,11 +1,14 @@
 """Tools for the Data Agent - ontology, Neo4j, Elasticsearch."""
 import json
+import logging
 from pathlib import Path
 from typing import Optional
 
 from langchain_core.tools import tool
 
 import config
+
+logger = logging.getLogger(__name__)
 
 
 # --- Ontology Tool ---
@@ -160,9 +163,22 @@ def query_neo4j_by_example(
 # --- Elasticsearch Tools ---
 
 def _get_es_client():
-    """Create Elasticsearch client."""
+    """Create Elasticsearch client (ES 8.x, 支持 basic_auth)."""
     from elasticsearch import Elasticsearch
-    return Elasticsearch(config.ES_HOST)
+
+    kwargs = {}
+    if config.ES_USER and config.ES_PASSWORD:
+        kwargs["basic_auth"] = (config.ES_USER, config.ES_PASSWORD)
+        logger.info("Creating ES client: host=%s, user=%s", config.ES_HOST, config.ES_USER)
+    else:
+        logger.info("Creating ES client: host=%s (no auth)", config.ES_HOST)
+
+    if config.ES_CA_CERTS:
+        kwargs["ca_certs"] = config.ES_CA_CERTS
+    if not config.ES_VERIFY_CERTS:
+        kwargs["verify_certs"] = False
+
+    return Elasticsearch(config.ES_HOST, **kwargs)
 
 
 @tool
@@ -184,6 +200,7 @@ def query_es_chunks(
         return json.dumps({"error": "chunk_ids不能为空"}, ensure_ascii=False)
 
     try:
+        logger.info("query_es_chunks: chunk_ids=%s, index=%s", ids, config.ES_INDEX_DOCUMENTS)
         es = _get_es_client()
         # document_report 表结构: chunk_id, text
         # 假设chunk_id是文档的id字段，或有一个chunk_id字段
@@ -195,11 +212,13 @@ def query_es_chunks(
         # 如果chunk_id是_id，则用ids查询
         resp = es.search(index=config.ES_INDEX_DOCUMENTS, body=body)
         hits = resp.get("hits", {}).get("hits", [])
+        logger.info("query_es_chunks: first query returned %d hits", len(hits))
         # 也尝试用 ids query 如果chunk_id是_id
         if not hits:
             body = {"query": {"ids": {"values": ids}}, "size": max_chunks}
             resp = es.search(index=config.ES_INDEX_DOCUMENTS, body=body)
             hits = resp.get("hits", {}).get("hits", [])
+            logger.info("query_es_chunks: ids fallback returned %d hits", len(hits))
 
         results = []
         for h in hits:
@@ -210,6 +229,7 @@ def query_es_chunks(
             })
         return json.dumps(results, ensure_ascii=False, indent=2)
     except Exception as e:
+        logger.exception("query_es_chunks failed: %s", e)
         return json.dumps({"error": str(e)}, ensure_ascii=False)
 
 
@@ -232,6 +252,7 @@ def query_es_hyperedges(
         映射关系，格式为 [{chunk_id, uuids}] 或 根据查询参数的对应结果
     """
     try:
+        logger.info("query_es_hyperedges: chunk_ids=%s uuids=%s index=%s", chunk_ids, uuids, config.ES_INDEX_HYPEREDGES)
         es = _get_es_client()
         if chunk_ids:
             ids = [x.strip() for x in chunk_ids.split(",") if x.strip()][:max_results]
@@ -254,9 +275,11 @@ def query_es_hyperedges(
             return json.dumps({"error": "必须提供 chunk_ids 或 uuids 之一"}, ensure_ascii=False)
 
         hits = resp.get("hits", {}).get("hits", [])
+        logger.info("query_es_hyperedges: returned %d hits", len(hits))
         results = [h.get("_source", {}) for h in hits]
         return json.dumps(results, ensure_ascii=False, indent=2)
     except Exception as e:
+        logger.exception("query_es_hyperedges failed: %s", e)
         return json.dumps({"error": str(e)}, ensure_ascii=False)
 
 
@@ -272,6 +295,7 @@ def search_es_chunks_by_text(query: str, size: int = 5) -> str:
         匹配的chunk列表，含chunk_id和text
     """
     try:
+        logger.info("search_es_chunks_by_text: query=%r index=%s size=%d", query, config.ES_INDEX_DOCUMENTS, size)
         es = _get_es_client()
         body = {
             "query": {"match": {"text": query}},
@@ -280,12 +304,14 @@ def search_es_chunks_by_text(query: str, size: int = 5) -> str:
         }
         resp = es.search(index=config.ES_INDEX_DOCUMENTS, body=body)
         hits = resp.get("hits", {}).get("hits", [])
+        logger.info("search_es_chunks_by_text: returned %d hits", len(hits))
         results = [
             {"chunk_id": h.get("_source", {}).get("chunk_id", h.get("_id")), "text": h.get("_source", {}).get("text", "")}
             for h in hits
         ]
         return json.dumps(results, ensure_ascii=False, indent=2)
     except Exception as e:
+        logger.exception("search_es_chunks_by_text failed: %s", e)
         return json.dumps({"error": str(e)}, ensure_ascii=False)
 
 

@@ -12,6 +12,10 @@ DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
 
 # Elasticsearch
 ES_HOST = os.getenv("ES_HOST", "http://localhost:9200")
+ES_USER = os.getenv("ES_USER", "")
+ES_PASSWORD = os.getenv("ES_PASSWORD", "")
+ES_CA_CERTS = os.getenv("ES_CA_CERTS", "")  # 可选，HTTPS 时 CA 证书路径
+ES_VERIFY_CERTS = os.getenv("ES_VERIFY_CERTS", "true").lower() in ("true", "1", "yes")
 ES_INDEX_DOCUMENTS = os.getenv("ES_INDEX_DOCUMENTS", "document_report")
 ES_INDEX_HYPEREDGES = os.getenv("ES_INDEX_HYPEREDGES", "hyperedges")
 

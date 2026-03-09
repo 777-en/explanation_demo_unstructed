@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
 """Data Agent Demo - 智能数据代理入口."""
 import argparse
+import logging
 
 from agent import create_data_agent, run_agent
+
+# 配置日志，便于调试 ES/Neo4j 等工具调用
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%H:%M:%S",
+)
 
 
 def main():
